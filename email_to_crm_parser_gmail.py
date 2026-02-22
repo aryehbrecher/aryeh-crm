@@ -4,6 +4,8 @@ Email to CRM Parser - Gmail Version
 - Searches Gmail for lead emails
 - Extracts lead data (name, email, phone, loan amount, property address)
 - Auto-inserts into CRM database
+- PDF extraction from email attachments for fallback parsing
+- Detects missing data and queues requests via Telegram bot
 """
 
 import urllib.request
@@ -14,8 +16,28 @@ import re
 import sys
 import ssl
 import base64
+import io
 from pathlib import Path
 from datetime import datetime, timedelta
+
+# Import missing data detector
+try:
+    from missing_data_detector import identify_missing_fields, format_missing_message
+    MISSING_DATA_DETECTOR_AVAILABLE = True
+except ImportError:
+    MISSING_DATA_DETECTOR_AVAILABLE = False
+    print("WARNING: missing_data_detector not available. Missing data detection disabled.")
+
+try:
+    import PyPDF2
+    PDF_EXTRACTION_AVAILABLE = True
+except ImportError:
+    try:
+        import pdfplumber
+        PDF_EXTRACTION_AVAILABLE = True
+    except ImportError:
+        PDF_EXTRACTION_AVAILABLE = False
+        print("WARNING: PyPDF2 or pdfplumber not installed. PDF extraction disabled.")
 
 DB_PATH = Path(__file__).parent / 'crm_data.db'
 MATON_API_KEY = "Bfb8xuZmZ4vpiswuh5PEJbS7GEyGyjTiUkdzZfzq7PUSFJiEE3gOW2Cb97TtY6WdPocXuMcMYN2xbhrfuJAWLP1oU3wAUnTj9dE"
@@ -98,6 +120,7 @@ def decode_gmail_body(message):
         parts = payload.get('parts', [])
         body_text = ""
         attachment_text = ""
+        message_id = message.get('id', '')
         
         # If no parts, try main body
         if not parts:
@@ -136,11 +159,29 @@ def decode_gmail_body(message):
                         except:
                             pass
                 
-                # Handle attachments
+                # Handle PDF attachments - extract text directly
+                elif mime_type == 'application/pdf':
+                    filename = part.get('filename', 'document.pdf')
+                    attachment_id = part.get('body', {}).get('attachmentId')
+                    
+                    if attachment_id and message_id:
+                        print(f"    [Extracting PDF: {filename}]")
+                        pdf_bytes = get_gmail_attachment(message_id, attachment_id)
+                        if pdf_bytes:
+                            pdf_text = extract_text_from_pdf(pdf_bytes)
+                            if pdf_text:
+                                attachment_text += f"\n--- PDF CONTENT: {filename} ---\n{pdf_text}\n"
+                            else:
+                                attachment_text += f"\n[PDF Attachment: {filename} - extraction failed]\n"
+                        else:
+                            attachment_text += f"\n[PDF Attachment: {filename} - download failed]\n"
+                    else:
+                        attachment_text += f"\n[PDF Attachment: {filename} - no attachmentId]\n"
+                
+                # Handle other attachments
                 elif mime_type.startswith('application/') or mime_type.startswith('image/'):
                     filename = part.get('filename', 'attachment')
                     if filename and (filename.lower().endswith('.txt') or 
-                                   filename.lower().endswith('.pdf') or
                                    filename.lower().endswith('.doc') or
                                    filename.lower().endswith('.docx')):
                         attachment_text += f"\n[Attachment: {filename}]\n"
@@ -168,8 +209,63 @@ def extract_header(message, header_name):
             return header.get('value')
     return None
 
+def get_gmail_attachment(message_id, attachment_id):
+    """Download and return attachment data from Gmail."""
+    try:
+        url = f"https://gateway.maton.ai/google-mail/gmail/v1/users/me/messages/{message_id}/attachments/{attachment_id}"
+        
+        req = urllib.request.Request(url)
+        req.add_header('Authorization', f'Bearer {MATON_API_KEY}')
+        
+        response = urllib.request.urlopen(req, context=ssl_context)
+        attachment = json.loads(response.read())
+        
+        # Attachment data is base64 encoded
+        data = attachment.get('data', '')
+        if data:
+            return base64.urlsafe_b64decode(data + '==')
+        return None
+        
+    except Exception as e:
+        print(f"Error fetching attachment: {e}")
+        return None
+
+def extract_text_from_pdf(pdf_bytes):
+    """Extract text from PDF bytes using available library."""
+    if not pdf_bytes or not PDF_EXTRACTION_AVAILABLE:
+        return ""
+    
+    try:
+        # Try PyPDF2 first
+        try:
+            import PyPDF2
+            pdf_file = io.BytesIO(pdf_bytes)
+            pdf_reader = PyPDF2.PdfReader(pdf_file)
+            text = ""
+            for page in pdf_reader.pages:
+                text += page.extract_text() + "\n"
+            return text.strip()
+        except ImportError:
+            pass
+        
+        # Fallback to pdfplumber
+        try:
+            import pdfplumber
+            with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
+                text = ""
+                for page in pdf.pages:
+                    text += page.extract_text() + "\n"
+                return text.strip()
+        except ImportError:
+            pass
+            
+    except Exception as e:
+        print(f"Error extracting PDF text: {e}")
+    
+    return ""
+
 def extract_lead_data(email_body, message):
-    """Extract lead information from email body."""
+    """Extract lead information from email body, including PDF content if available."""
     
     data = {
         'name': None,
@@ -179,9 +275,11 @@ def extract_lead_data(email_body, message):
         'property_address': None,
         'property_city': None,
         'property_state': None,
+        'pre_approval_status': None,
         'source': 'Gmail',
     }
     
+    # Use email body with PDF content if available
     body_lower = email_body.lower()
     
     # Extract sender email
@@ -191,27 +289,38 @@ def extract_lead_data(email_body, message):
         if email_match:
             data['email'] = email_match.group()
     
-    # Extract phone number
-    phone_match = re.search(r'(\d{3}[-.\s]?\d{3}[-.\s]?\d{4})', email_body)
+    # Extract phone number (multiple formats: 123-456-7890, (123) 456-7890, 1234567890)
+    phone_match = re.search(r'(\(?[\d]{3}\)?[-.\s]?[\d]{3}[-.\s]?[\d]{4})', email_body)
     if phone_match:
         data['phone'] = phone_match.group(1)
     
-    # Extract loan amount
-    amount_match = re.search(r'[\d]+[\d,]*', email_body)
-    if amount_match:
-        try:
-            data['loan_amount'] = int(amount_match.group().replace(',', ''))
-        except:
-            pass
+    # Extract loan amount (look for currency or specific patterns)
+    amount_patterns = [
+        r'[\$]?([\d]{1,3}(?:[,]?[\d]{3})*(?:\.\d{2})?)\s*(?:dollars?|loan amount|price|cost)',
+        r'loan[:\s]+\$?([\d]{1,3}(?:[,]?[\d]{3})*(?:\.\d{2})?)',
+        r'amount[:\s]+\$?([\d]{1,3}(?:[,]?[\d]{3})*(?:\.\d{2})?)',
+        r'\$?([\d]{1,3}(?:[,]?[\d]{3})*000)\b',  # Likely amounts in thousands
+    ]
+    
+    for pattern in amount_patterns:
+        amount_match = re.search(pattern, email_body, re.IGNORECASE)
+        if amount_match:
+            try:
+                amount_str = amount_match.group(1).replace(',', '').split('.')[0]
+                data['loan_amount'] = int(amount_str)
+                break
+            except:
+                pass
     
     # Extract name from subject or body
     subject = extract_header(message, 'Subject') or ''
     combined = subject + ' ' + email_body
     
     name_patterns = [
-        r'(?:from|name|contact|inquiry from|lead from)[\s:]+([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)',
+        r'(?:from|name|contact|inquiry from|lead from|borrower)[\s:]+([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)',
         r'Hi\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)',
         r'^([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)\s',
+        r'(?:applicant|client)[\s:]+([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)',
     ]
     
     for pattern in name_patterns:
@@ -221,19 +330,70 @@ def extract_lead_data(email_body, message):
             break
     
     # Extract property address
-    address_match = re.search(r'(\d+\s+[A-Z][a-z\s]+(?:st|street|ave|avenue|blvd|boulevard|dr|drive|rd|road))', email_body, re.IGNORECASE)
+    address_match = re.search(r'(\d+\s+[A-Z][a-z\s]+(?:st|street|ave|avenue|blvd|boulevard|dr|drive|rd|road|ln|lane|ct|court))', email_body, re.IGNORECASE)
     if address_match:
         data['property_address'] = address_match.group(1)
     
-    # Extract state
-    state_match = re.search(r'(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)', email_body, re.IGNORECASE)
+    # Extract state (US states)
+    state_match = re.search(r'(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)\b', email_body, re.IGNORECASE)
     if state_match:
         data['property_state'] = state_match.group(1).upper()
     
+    # Extract pre-approval status from PDF content if present
+    if 'pre-approval' in body_lower or 'preapproval' in body_lower or 'pre approval' in body_lower:
+        if 'approved' in body_lower or 'approved' in body_lower:
+            data['pre_approval_status'] = 'approved'
+        elif 'pending' in body_lower:
+            data['pre_approval_status'] = 'pending'
+        elif 'denied' in body_lower or 'rejected' in body_lower:
+            data['pre_approval_status'] = 'denied'
+        else:
+            data['pre_approval_status'] = 'inquired'
+    
     return data
 
+def queue_missing_data_request(lead_id, lead_name, missing_fields):
+    """
+    Queue a missing data request to be sent via Telegram bot.
+    
+    Args:
+        lead_id (int): Lead ID
+        lead_name (str): Lead name
+        missing_fields (list): List of missing field names
+    """
+    try:
+        # Store request in a file-based queue
+        queue_file = Path(__file__).parent / 'missing_data_queue.json'
+        
+        queue = []
+        if queue_file.exists():
+            try:
+                with open(queue_file, 'r') as f:
+                    queue = json.load(f)
+            except:
+                queue = []
+        
+        # Add new request
+        queue.append({
+            'lead_id': lead_id,
+            'lead_name': lead_name,
+            'missing_fields': missing_fields,
+            'created_at': datetime.now().isoformat(),
+            'sent': False,
+        })
+        
+        # Save queue
+        with open(queue_file, 'w') as f:
+            json.dump(queue, f, indent=2)
+        
+        print(f"  [QUEUE] Missing data request for {lead_name}: {', '.join(missing_fields)}")
+        
+    except Exception as e:
+        print(f"  ERROR queuing missing data request: {e}")
+
+
 def insert_lead_to_crm(lead_data):
-    """Insert lead into CRM database."""
+    """Insert lead into CRM database and detect missing data."""
     try:
         # Only insert if we have at least a name or email
         if not (lead_data.get('name') or lead_data.get('email')):
@@ -243,12 +403,17 @@ def insert_lead_to_crm(lead_data):
         conn = sqlite3.connect(DB_PATH)
         cursor = conn.cursor()
         
+        # Build notes from pre-approval status if available
+        notes = ""
+        if lead_data.get('pre_approval_status'):
+            notes = f"Pre-approval status: {lead_data['pre_approval_status']}"
+        
         # Insert lead
         cursor.execute('''
             INSERT INTO leads (
                 name, phone, email, source, status, 
-                loan_amount, property_address, property_city, property_state
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                loan_amount, property_address, property_city, property_state, notes
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ''', (
             lead_data['name'],
             lead_data['phone'],
@@ -258,7 +423,8 @@ def insert_lead_to_crm(lead_data):
             lead_data['loan_amount'],
             lead_data['property_address'],
             lead_data['property_city'],
-            lead_data['property_state']
+            lead_data['property_state'],
+            notes if notes else None
         ))
         
         conn.commit()
@@ -266,11 +432,67 @@ def insert_lead_to_crm(lead_data):
         conn.close()
         
         print(f"  OK - Lead inserted (ID: {lead_id}): {lead_data['name']} ({lead_data['email']})")
+        
+        # Check for missing data and queue request if needed
+        if MISSING_DATA_DETECTOR_AVAILABLE:
+            missing_info = identify_missing_fields(lead_data)
+            if missing_info.get('has_critical_missing'):
+                missing_fields = missing_info.get('missing', [])
+                queue_missing_data_request(lead_id, lead_data.get('name', 'Unknown'), missing_fields)
+        
         return True
         
     except Exception as e:
         print(f"  ERROR inserting lead: {e}")
         return False
+
+def get_missing_data_requests():
+    """
+    Get all pending missing data requests from queue.
+    
+    Returns:
+        list: List of pending requests
+    """
+    try:
+        queue_file = Path(__file__).parent / 'missing_data_queue.json'
+        
+        if queue_file.exists():
+            with open(queue_file, 'r') as f:
+                queue = json.load(f)
+                return [r for r in queue if not r.get('sent', False)]
+        
+        return []
+        
+    except Exception as e:
+        print(f"ERROR reading missing data queue: {e}")
+        return []
+
+
+def mark_request_sent(lead_id):
+    """
+    Mark a missing data request as sent.
+    
+    Args:
+        lead_id (int): Lead ID
+    """
+    try:
+        queue_file = Path(__file__).parent / 'missing_data_queue.json'
+        
+        if queue_file.exists():
+            with open(queue_file, 'r') as f:
+                queue = json.load(f)
+            
+            for req in queue:
+                if req.get('lead_id') == lead_id:
+                    req['sent'] = True
+                    req['sent_at'] = datetime.now().isoformat()
+            
+            with open(queue_file, 'w') as f:
+                json.dump(queue, f, indent=2)
+                
+    except Exception as e:
+        print(f"ERROR marking request as sent: {e}")
+
 
 def main():
     """Main parser function."""
@@ -303,14 +525,29 @@ def main():
         print(f"\n[{parsed_count + 1}] {subject}")
         print(f"    From: {from_addr}")
         
-        # Get body
+        # Get body (including PDF extraction)
         body_text = decode_gmail_body(full_msg)
         
         # Extract lead data
         lead_data = extract_lead_data(body_text, full_msg)
         parsed_count += 1
         
-        print(f"    Name: {lead_data['name']} | Phone: {lead_data['phone']} | Amount: {lead_data['loan_amount']}")
+        # Display extracted data
+        details = []
+        if lead_data['name']:
+            details.append(f"Name: {lead_data['name']}")
+        if lead_data['phone']:
+            details.append(f"Phone: {lead_data['phone']}")
+        if lead_data['loan_amount']:
+            details.append(f"Amount: ${lead_data['loan_amount']:,}")
+        if lead_data['property_address']:
+            details.append(f"Property: {lead_data['property_address']}")
+        if lead_data['property_state']:
+            details.append(f"State: {lead_data['property_state']}")
+        if lead_data['pre_approval_status']:
+            details.append(f"PreApp: {lead_data['pre_approval_status']}")
+        
+        print(f"    " + " | ".join(details) if details else "    [No lead data extracted]")
         
         # Insert into CRM
         if insert_lead_to_crm(lead_data):

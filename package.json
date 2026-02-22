@@ -1,17 +1,24 @@
 {
   "name": "crm-dashboard",
   "version": "2.0.0",
-  "description": "Aryeh's Mortgage CRM Dashboard",
-  "main": "server.js",
+  "description": "Aryeh's Mortgage CRM Dashboard - PostgreSQL Edition",
+  "main": "server-postgresql.js",
+  "engines": {
+    "node": "18.x"
+  },
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js"
+    "start": "node server-postgresql.js",
+    "dev": "node server-postgresql.js",
+    "email-parser": "node email-parser-cron.js",
+    "daily-summary": "node daily-summary-service.js"
   },
   "dependencies": {
     "express": "^4.18.2",
-    "sqlite3": "^5.1.6",
+    "pg": "^8.11.3",
     "cors": "^2.8.5",
     "nodemailer": "^6.9.7",
-    "body-parser": "^1.20.2"
+    "body-parser": "^1.20.2",
+    "node-cron": "^3.0.3",
+    "node-fetch": "^2.7.0"
   }
 }

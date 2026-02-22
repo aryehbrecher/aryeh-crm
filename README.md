@@ -1,226 +1,198 @@
-# CRM Dashboard - Mortgage Business Management System
+# Mortgage CRM Dashboard
 
-A complete, modern web-based CRM system designed for Aryeh's mortgage business. Built with Node.js/Express backend and vanilla JavaScript frontend.
+A full-featured mortgage CRM for tracking leads, deals, and automating email workflows.
 
-## 🚀 Features
+## Features
 
-### 1. **Authentication System**
-- Secure login with username/password
-- Support for multiple users (Aryeh + assistants)
-- Session management with localStorage
+✅ **Lead Management** - Track all leads with contact info  
+✅ **Deal Tracking** - Active deals with status updates  
+✅ **Needs/Checklist** - Items required per deal  
+✅ **Email Automation** - Auto-extract leads from Outlook emails  
+✅ **Daily Summaries** - Automated deal status emails (8 AM & 5 PM)  
+✅ **PostgreSQL** - Reliable cloud database  
+✅ **Free Hosting** - Railway free tier ($0 cost)  
 
-### 2. **Lead Management**
-- Add and manage leads with full contact information
-- Capture source (Realtor, Website, Zillow, Facebook, Google Ads, Direct Referral)
-- Track loan amounts and property details
-- Search and filter by name, email, phone, source, or status
-- Track lead status (new, active, closed)
+## Tech Stack
 
-### 3. **Deal Tracking**
-- Create deals linked to leads
-- Track deal status through complete pipeline:
-  - Pre-approval → Disclosure → Appraisal → Processing → Closing
-- Manage "items needed" checklist for each deal
-- Track days spent in each stage
-- Record deal notes and details
+- **Frontend**: HTML/CSS/JavaScript (React-ready)
+- **Backend**: Express.js (Node.js)
+- **Database**: PostgreSQL
+- **Email**: Nodemailer + Outlook
+- **Automation**: Node Cron
+- **API**: Maton (Outlook integration)
 
-### 4. **Dashboard & Analytics**
-- Real-time statistics:
-  - Leads added this week/month
-  - Deals closed this month
-  - Active pipeline revenue
-  - Average loan amount
-- Deal pipeline health visualization
-- 30-day pre-approval follow-up reminders
-- Referral source performance metrics:
-  - Leads per source
-  - Close rate by source
-  - Revenue attribution
-
-### 5. **Data Management**
-- SQLite database for persistent storage
-- Automatic data backups in database
-- Complete deal history and audit trail
-
-## 🛠 Technical Stack
-
-- **Frontend**: HTML5, CSS3, Vanilla JavaScript
-- **Backend**: Node.js + Express.js
-- **Database**: SQLite3
-- **Features**: REST API, Real-time updates
-
-## 📦 Installation & Setup
+## Quick Start (Local Dev)
 
 ### Prerequisites
-- Node.js (v14+)
-- npm
+```bash
+Node.js 18+
+PostgreSQL locally (or use Supabase)
+Npm packages
+```
 
-### Quick Start
+### 1. Install Dependencies
+```bash
+npm install
+```
 
-1. **Run Setup (First Time Only)**
-   ```bash
-   cd C:\Users\aryeh\.openclaw\workspace\apps\crm-dashboard
-   node init_and_seed.js
-   ```
-   This initializes the database with sample data.
+### 2. Set Environment Variables
+Create `.env` file:
+```
+DATABASE_URL=postgresql://user:password@localhost:5432/crm_dev
+EMAIL_USER=your_email@outlook.com
+MATON_API_KEY=your_maton_key_here
+NODE_ENV=development
+```
 
-2. **Install Dependencies**
-   ```bash
-   npm install
-   ```
+### 3. Start Server
+```bash
+npm start
+```
 
-3. **Start the Server**
-   ```bash
-   npm start
-   ```
-   Or use the launcher: `CRM_DASHBOARD_LAUNCHER.bat`
+Server runs on `http://localhost:3000`
 
-4. **Access the Application**
-   - Open browser: http://localhost:3000
-   - Login with:
-     - Username: `aryeh`
-     - Password: `password123`
+### 4. Login
+- **Username**: `aryeh`
+- **Password**: `password123`
 
-## 📊 How to Use
+## API Routes
 
-### Adding a Lead
-1. Click "Add Lead" button in Dashboard or Quick Actions
-2. Fill in:
-   - Full name (required)
-   - Phone number
-   - Email address
-   - Referral source (required)
-   - Loan amount
-   - Property address/city/state
-   - Notes
-3. Click "Add Lead"
+```
+POST   /api/login              - Authenticate
+GET    /api/leads              - List all leads
+POST   /api/leads              - Create new lead
+GET    /api/deals              - List all deals
+POST   /api/deals              - Create new deal
+GET    /api/deals/:id/needs    - Get deal needs
+POST   /api/deals/:id/needs    - Add need item
+GET    /api/stats              - Dashboard stats
+GET    /health                 - Health check
+```
 
-### Creating a Deal
-1. Click "Create Deal" or go to Deals page
-2. Select the lead (must have leads created first)
-3. Enter:
-   - Deal name
-   - Loan amount
-   - Borrower name
-   - Co-borrower (optional)
-   - Property address
-   - Loan type
-4. Click "Create Deal"
+## Deployment to Railway
 
-### Managing Deal Items
-1. Click on any deal to view details
-2. View/manage "Items Needed" checklist
-3. Add new items with the input field
-4. Check off items as they're completed
+**See [RAILWAY_DEPLOYMENT_GUIDE.md](../../RAILWAY_DEPLOYMENT_GUIDE.md)**
 
-### Updating Deal Status
-1. Click "Update Status" on a deal
-2. Select new stage from the pipeline
-3. Days in stage resets when status changes
+Quick deploy:
+1. Go to https://railway.app
+2. Click "+ New Project"
+3. Select "Existing GitHub Repo" → aryehbrecher/aryeh-crm
+4. Railway auto-deploys with PostgreSQL
 
-### Viewing Analytics
-1. Go to Analytics page
-2. View:
-   - Referral source performance (volume, close rate, ROI)
-   - Pipeline health by stage
-   - Bottleneck identification
+Live URL: `https://your-railway-url.up.railway.app`
 
-## 📱 Mobile Responsive
+## Services
 
-The dashboard is fully responsive and works on:
-- Desktop (1920px and above)
-- Tablet (768px to 1024px)
-- Mobile (below 768px)
+### 1. Web Server (Express)
+- Main API and static files
+- Handles login, leads, deals, API calls
+- Runs on port 3000
 
-## 🗄️ Database Structure
+### 2. Email Parser (Cron)
+- Fetches unread emails from Outlook (via Maton)
+- Extracts lead info from email subjects/body
+- Auto-inserts into database
+- **Runs every 15 minutes**
+- Marks emails as read after processing
 
-### Tables
-- **users** - User accounts and permissions
-- **leads** - Lead information
-- **deals** - Deal records linked to leads
-- **deal_needs** - Checklist items for each deal
-- **deal_status_history** - Track status changes
-- **tasks** - Task management (coming soon)
-- **referral_sources** - Referral source tracking
+### 3. Daily Summary (Node Cron)
+- Generates HTML summary of active deals
+- Queries database for pending items
+- Sends email to aryehbrecherclawd@outlook.com
+- **Scheduled**: 8:00 AM & 5:00 PM EST
 
-## 🔌 API Endpoints
-
-### Authentication
-- `POST /api/auth/login` - Login user
+## Database Schema
 
 ### Leads
-- `GET /api/leads` - List all leads (with filters)
-- `POST /api/leads` - Create new lead
-- `PUT /api/leads/:id` - Update lead
+```sql
+id, name, phone, email, loan_amount, property_address, 
+property_city, property_state, source, status, notes, 
+created_at, updated_at
+```
 
 ### Deals
-- `GET /api/deals` - List all deals
-- `POST /api/deals` - Create new deal
-- `PUT /api/deals/:id/status` - Update deal status
-- `POST /api/deals/:id/needs` - Add need item
-- `PUT /api/deal-needs/:id` - Mark need complete
-
-### Analytics
-- `GET /api/stats` - Dashboard statistics
-- `GET /api/analytics/pipeline-health` - Pipeline stats by stage
-- `GET /api/analytics/referral-sources` - Referral source performance
-- `GET /api/analytics/pre-approval-reminders` - 30-day follow-ups
-
-## 📝 Default Credentials
-
-```
-Username: aryeh
-Password: password123
+```sql
+id, lead_id, deal_name, loan_amount, status, borrower_name,
+co_borrower_name, property_address, loan_type, interest_rate,
+pre_approval_date, days_in_stage, notes, created_at, updated_at
 ```
 
-Change this in the database after first login for security!
+### Deal Needs
+```sql
+id, deal_id, item, completed, due_date, created_at
+```
 
-## 🔐 Security Notes
+### Users
+```sql
+id, username, password, name, email, role, created_at
+```
 
-- Passwords stored in database (implement bcrypt for production)
-- Use HTTPS in production
-- Add API authentication tokens
-- Implement user role-based access control
-- Add input validation and sanitization
+### Referral Sources
+```sql
+id, name, description, total_leads, closed_deals, revenue, created_at
+```
 
-## 🚀 Deployment
+## Monitoring
 
-### For Production
-1. Set up proper database (PostgreSQL recommended)
-2. Implement environment variables
-3. Add SSL certificates
-4. Set up reverse proxy (Nginx)
-5. Implement proper authentication (JWT tokens)
-6. Add error logging and monitoring
+### Local Logs
+```bash
+# Email parser logs
+tail -f email-parser.log
 
-## 📧 Future Enhancements
+# Daily summary logs
+tail -f daily-summary.log
+```
 
-- Daily email reports to aryehbrecherclawd@outlook.com
-- Email forwarding integration for lead capture
-- Document upload and storage
-- Commission tracking
-- Advanced reporting and export
-- Calendar/scheduling integration
-- Mobile app
+### Railway Dashboard
+1. Go to Railway project
+2. Click service (web/worker/mailer)
+3. View **Logs** tab
 
-## 🐛 Troubleshooting
+## Troubleshooting
 
-### Database won't open
-- Delete `crm_data.db` and run `node init_and_seed.js` again
+### Database Connection Error
+```
+Check DATABASE_URL in .env
+Verify PostgreSQL is running
+Test connection: psql -U user -d crm
+```
 
-### Port already in use
-- Change PORT in server.js (default: 3000)
+### Email Parser Not Running
+```
+Check logs: tail email-parser.log
+Verify Maton API key is correct
+Test API: curl -H "Authorization: Bearer KEY" https://gateway.maton.ai/...
+```
 
-### Login not working
-- Check console for errors
-- Verify database is initialized
+### Emails Not Sending
+```
+Verify EMAIL_USER & EMAIL_PASSWORD
+For Outlook: Use App Password (not regular password)
+Check nodemailer logs for SMTP errors
+```
 
-## 📞 Support
+## Free Tier Limits
 
-Contact: aryeh@mortgage-business.local
+- **PostgreSQL**: 7 GB storage
+- **Compute**: 500 hours/month
+- **Network**: Included
+- **Cost**: $0 (within limits)
 
----
+## Next Steps
 
-**Version**: 2.0.0  
-**Last Updated**: February 2026  
-**Status**: Production Ready
+1. ✅ Code deployed to GitHub
+2. 🔄 Connect Railway project
+3. ⚙️ Set environment variables
+4. 🚀 Deploy & verify
+5. 📊 Test email automation
+6. 💰 Monitor costs (free tier)
+
+## Support
+
+- Issues? Check [RAILWAY_DEPLOYMENT_GUIDE.md](../../RAILWAY_DEPLOYMENT_GUIDE.md)
+- Logs available in Railway dashboard
+- Email me issues at aryehbrecherclawd@outlook.com
+
+## License
+
+Proprietary - Aryeh Brecher's Mortgage CRM
