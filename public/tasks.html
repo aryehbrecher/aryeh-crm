@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#1e40af">
+    <meta name="description" content="Mobile task management for mortgage deals and daily follow-ups">
+    <link rel="manifest" href="/manifest.json">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'><rect fill='%231e40af' width='192' height='192'/><text x='50%' y='50%' font-size='120' font-family='Arial' fill='white' text-anchor='middle' dominant-baseline='central'>✓</text></svg>">
+    <title>Task Manager - Aryeh's CRM</title>
+    <style>
+        :root {
+            --primary: #1e40af;
+            --primary-light: #3b82f6;
+            --secondary: #10b981;
+            --danger: #ef4444;
+            --warning: #f59e0b;
+            --bg-dark: #0f172a;
+            --bg-card: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #cbd5e1;
+            --border: #334155;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100%;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: var(--bg-dark);
+            color: var(--text-primary);
+        }
+
+        .task-mobile-app {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            background: var(--bg-dark);
+            padding-bottom: 70px;
+        }
+
+        .app-header {
+            background: linear-gradient(135deg, var(--primary) 0%, var(--primary-light) 100%);
+            padding: 20px;
+            color: white;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+        }
+
+        .app-header h1 {
+            font-size: 28px;
+            margin-bottom: 15px;
+            font-weight: 700;
+        }
+
+        .header-stats {
+            display: flex;
+            gap: 20px;
+        }
+
+        .stat {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .stat-number {
+            font-size: 24px;
+            font-weight: 700;
+        }
+
+        .stat-label {
+            font-size: 12px;
+            opacity: 0.9;
+        }
+
+        .tab-nav {
+            display: flex;
+            gap: 0;
+            background: var(--bg-card);
+            border-bottom: 2px solid var(--border);
+            position: sticky;
+            top: 0;
+            z-index: 10;
+        }
+
+        .tab {
+            flex: 1;
+            padding: 15px;
+            background: transparent;
+            border: none;
+            color: var(--text-secondary);
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            border-bottom: 3px solid transparent;
+        }
+
+        .tab.active {
+            color: var(--primary-light);
+            border-bottom-color: var(--primary-light);
+        }
+
+        .tab-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 15px;
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        .filter-buttons {
+            display: flex;
+            gap: 8px;
+            margin-bottom: 15px;
+            overflow-x: auto;
+            padding-bottom: 5px;
+        }
+
+        .filter-btn {
+            padding: 8px 12px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-secondary);
+            border-radius: 20px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.2s ease;
+        }
+
+        .filter-btn.active {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: white;
+        }
+
+        .task-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .task-item {
+            display: flex;
+            gap: 12px;
+            padding: 12px;
+            background: var(--bg-card);
+            border-left: 4px solid var(--border);
+            border-radius: 6px;
+            transition: all 0.2s ease;
+        }
+
+        .task-item.priority-high {
+            border-left-color: var(--danger);
+        }
+
+        .task-item.priority-medium {
+            border-left-color: var(--warning);
+        }
+
+        .task-item.priority-low {
+            border-left-color: var(--secondary);
+        }
+
+        .task-item.completed {
+            opacity: 0.5;
+        }
+
+        .task-item.completed .task-title {
+            text-decoration: line-through;
+            color: var(--text-secondary);
+        }
+
+        .task-checkbox {
+            display: flex;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        .task-checkbox input[type="checkbox"] {
+            width: 20px;
+            height: 20px;
+            cursor: pointer;
+            accent-color: var(--primary);
+        }
+
+        .task-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .task-title {
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .task-description {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .task-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 4px;
+        }
+
+        .meta-badge {
+            font-size: 11px;
+            padding: 3px 8px;
+            background: rgba(30, 64, 175, 0.2);
+            color: var(--primary-light);
+            border-radius: 12px;
+            font-weight: 500;
+        }
+
+        .deal-list {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .deal-card {
+            padding: 14px;
+            background: var(--bg-card);
+            border-radius: 8px;
+            border-left: 4px solid var(--primary);
+        }
+
+        .deal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: start;
+            margin-bottom: 10px;
+        }
+
+        .deal-header h3 {
+            font-size: 15px;
+            font-weight: 700;
+            flex: 1;
+        }
+
+        .deal-status {
+            font-size: 11px;
+            padding: 4px 10px;
+            background: rgba(59, 130, 246, 0.2);
+            color: var(--primary-light);
+            border-radius: 12px;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        .deal-info {
+            font-size: 13px;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+        }
+
+        .deal-info p {
+            margin: 4px 0;
+        }
+
+        .deal-items-needed {
+            padding: 8px;
+            background: rgba(239, 68, 68, 0.1);
+            color: var(--danger);
+            border-radius: 4px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .today-header {
+            margin-bottom: 20px;
+        }
+
+        .today-header h2 {
+            font-size: 24px;
+            font-weight: 700;
+            margin-bottom: 5px;
+        }
+
+        .today-header p {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .empty-state {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 40px 20px;
+            text-align: center;
+            color: var(--text-secondary);
+        }
+
+        .empty-state p {
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        .app-footer {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 10px;
+            text-align: center;
+            font-size: 11px;
+            color: var(--text-secondary);
+            background: var(--bg-card);
+            border-top: 1px solid var(--border);
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--text-secondary);
+        }
+    </style>
+</head>
+<body>
+    <div class="task-mobile-app">
+        <!-- Header -->
+        <div class="app-header">
+            <h1>📋 Tasks</h1>
+            <div class="header-stats">
+                <div class="stat">
+                    <span class="stat-number" id="pending-count">0</span>
+                    <span class="stat-label">Pending</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-number" id="today-count">0</span>
+                    <span class="stat-label">Today</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tab Navigation -->
+        <div class="tab-nav">
+            <button class="tab active" onclick="switchTab('tasks')">✓ Tasks</button>
+            <button class="tab" onclick="switchTab('deals')">💼 Deals</button>
+            <button class="tab" onclick="switchTab('today')">⭐ Today</button>
+        </div>
+
+        <!-- Tasks Tab -->
+        <div class="tab-content active" id="tasks-tab">
+            <div class="filter-buttons">
+                <button class="filter-btn active" onclick="filterTasks('all')">All (<span id="all-count">0</span>)</button>
+                <button class="filter-btn" onclick="filterTasks('pending')">Pending (<span id="pending-filter-count">0</span>)</button>
+                <button class="filter-btn" onclick="filterTasks('completed')">Done (<span id="completed-count">0</span>)</button>
+            </div>
+            <div class="task-list" id="task-list"></div>
+        </div>
+
+        <!-- Deals Tab -->
+        <div class="tab-content" id="deals-tab">
+            <div class="deal-list" id="deal-list"></div>
+        </div>
+
+        <!-- Today Tab -->
+        <div class="tab-content" id="today-tab">
+            <div class="today-header">
+                <h2>Today's Priority</h2>
+                <p id="today-date"></p>
+            </div>
+            <div class="task-list" id="today-list"></div>
+        </div>
+
+        <!-- Footer -->
+        <div class="app-footer">
+            <p>Last synced: <span id="sync-time"></span></p>
+        </div>
+    </div>
+
+    <script>
+        let allTasks = [];
+        let allDeals = [];
+        let currentFilter = 'all';
+
+        // Initialize
+        window.addEventListener('load', () => {
+            registerServiceWorker();
+            loadTasks();
+            loadDeals();
+            updateSyncTime();
+            setInterval(loadTasks, 5 * 60 * 1000); // Refresh every 5 min
+            setInterval(loadDeals, 5 * 60 * 1000);
+        });
+
+        // Register service worker for PWA
+        function registerServiceWorker() {
+            if ('serviceWorker' in navigator) {
+                navigator.serviceWorker.register('/service-worker.js').catch(() => {
+                    console.log('Service Worker registration failed (optional)');
+                });
+            }
+        }
+
+        // Switch tabs
+        function switchTab(tab) {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            
+            event.target.classList.add('active');
+            document.getElementById(tab + '-tab').classList.add('active');
+        }
+
+        // Filter tasks
+        function filterTasks(filter) {
+            currentFilter = filter;
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            event.target.classList.add('active');
+            renderTasks();
+        }
+
+        // Load tasks from API
+        async function loadTasks() {
+            try {
+                const response = await fetch('/api/tasks');
+                allTasks = await response.json();
+                renderTasks();
+                updateTaskStats();
+                updateSyncTime();
+            } catch (error) {
+                console.error('Failed to load tasks:', error);
+            }
+        }
+
+        // Load deals from API
+        async function loadDeals() {
+            try {
+                const response = await fetch('/api/deals');
+                allDeals = (await response.json()).filter(d => d.status !== 'closed');
+                renderDeals();
+                updateSyncTime();
+            } catch (error) {
+                console.error('Failed to load deals:', error);
+            }
+        }
+
+        // Render task list
+        function renderTasks() {
+            const filtered = allTasks.filter(t => {
+                if (currentFilter === 'pending') return !t.completed;
+                if (currentFilter === 'completed') return t.completed;
+                return true;
+            });
+
+            let html = '';
+            if (filtered.length === 0) {
+                html = '<div class="empty-state"><p>No tasks found</p></div>';
+            } else {
+                html = filtered.map(task => `
+                    <div class="task-item ${task.completed ? 'completed' : ''} priority-${task.priority || 'medium'}">
+                        <div class="task-checkbox">
+                            <input type="checkbox" ${task.completed ? 'checked' : ''} 
+                                   onchange="toggleTask(${task.id}, this.checked)">
+                        </div>
+                        <div class="task-content">
+                            <div class="task-title">${task.title}</div>
+                            ${task.description ? `<div class="task-description">${task.description}</div>` : ''}
+                            <div class="task-meta">
+                                ${task.due_date ? `<span class="meta-badge">📅 ${new Date(task.due_date).toLocaleDateString()}</span>` : ''}
+                                ${task.priority ? `<span class="meta-badge">⚡ ${task.priority.toUpperCase()}</span>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+            }
+            document.getElementById('task-list').innerHTML = html;
+        }
+
+        // Render deal list
+        function renderDeals() {
+            let html = '';
+            if (allDeals.length === 0) {
+                html = '<div class="empty-state"><p>No active deals</p></div>';
+            } else {
+                html = allDeals.map(deal => `
+                    <div class="deal-card">
+                        <div class="deal-header">
+                            <h3>${deal.borrower_name || 'Unnamed'}</h3>
+                            <span class="deal-status">${deal.status}</span>
+                        </div>
+                        <div class="deal-info">
+                            <p>💰 $${parseFloat(deal.loan_amount || 0).toLocaleString()}</p>
+                            ${deal.property_address ? `<p>📍 ${deal.property_address}</p>` : ''}
+                        </div>
+                        ${deal.items_needed > 0 ? `<div class="deal-items-needed">⚠️ ${deal.items_needed} items needed</div>` : ''}
+                    </div>
+                `).join('');
+            }
+            document.getElementById('deal-list').innerHTML = html;
+        }
+
+        // Toggle task completion
+        async function toggleTask(id, completed) {
+            try {
+                await fetch(`/api/tasks/${id}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ completed })
+                });
+                loadTasks();
+            } catch (error) {
+                console.error('Failed to update task:', error);
+            }
+        }
+
+        // Update task statistics
+        function updateTaskStats() {
+            const pending = allTasks.filter(t => !t.completed).length;
+            const completed = allTasks.filter(t => t.completed).length;
+            const today = new Date().toDateString();
+            const todayTasks = allTasks.filter(t => t.due_date && new Date(t.due_date).toDateString() === today);
+
+            document.getElementById('pending-count').textContent = pending;
+            document.getElementById('today-count').textContent = todayTasks.length;
+            document.getElementById('all-count').textContent = allTasks.length;
+            document.getElementById('pending-filter-count').textContent = pending;
+            document.getElementById('completed-count').textContent = completed;
+
+            // Render today's list
+            let todayHtml = '';
+            if (todayTasks.length === 0) {
+                todayHtml = '<div class="empty-state"><p>No tasks for today 🎉</p></div>';
+            } else {
+                todayHtml = todayTasks.sort((a, b) => {
+                    const priorityOrder = { high: 1, medium: 2, low: 3 };
+                    return (priorityOrder[a.priority] || 3) - (priorityOrder[b.priority] || 3);
+                }).map(task => `
+                    <div class="task-item priority-${task.priority || 'medium'}">
+                        <div class="task-checkbox">
+                            <input type="checkbox" ${task.completed ? 'checked' : ''} 
+                                   onchange="toggleTask(${task.id}, this.checked)">
+                        </div>
+                        <div class="task-content">
+                            <div class="task-title">${task.title}</div>
+                            ${task.description ? `<div class="task-description">${task.description}</div>` : ''}
+                        </div>
+                    </div>
+                `).join('');
+            }
+            document.getElementById('today-list').innerHTML = todayHtml;
+            document.getElementById('today-date').textContent = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+        }
+
+        // Update sync time
+        function updateSyncTime() {
+            document.getElementById('sync-time').textContent = new Date().toLocaleTimeString();
+        }
+    </script>
+</body>
+</html>

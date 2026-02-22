@@ -15,6 +15,17 @@ app.use(bodyParser.json({ limit: '50mb' }));
 app.use(bodyParser.urlencoded({ limit: '50mb', extended: true }));
 app.use(express.static('public'));
 
+// Serve manifest.json
+app.get('/manifest.json', (req, res) => {
+    res.setHeader('Content-Type', 'application/manifest+json');
+    res.sendFile(path.join(__dirname, 'manifest.json'));
+});
+
+// Serve task mobile app
+app.get('/tasks', (req, res) => {
+    res.sendFile(path.join(__dirname, 'public', 'tasks.html'));
+});
+
 // PostgreSQL Database setup
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
@@ -270,6 +281,76 @@ app.post('/api/deals/:id/needs', async (req, res) => {
              RETURNING *`,
             [req.params.id, item, due_date]
         );
+        res.json(result.rows[0]);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Routes: Tasks
+app.get('/api/tasks', async (req, res) => {
+    try {
+        const result = await pool.query(
+            'SELECT * FROM tasks ORDER BY CASE WHEN completed THEN 1 ELSE 0 END, due_date ASC'
+        );
+        res.json(result.rows);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.post('/api/tasks', async (req, res) => {
+    const { title, description, assigned_to, deal_id, due_date, priority } = req.body;
+
+    try {
+        const result = await pool.query(
+            `INSERT INTO tasks (title, description, assigned_to, deal_id, due_date, priority)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING *`,
+            [title, description, assigned_to, deal_id, due_date, priority || 'medium']
+        );
+        res.json(result.rows[0]);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.patch('/api/tasks/:id', async (req, res) => {
+    const { completed, title, description, due_date, priority } = req.body;
+
+    try {
+        let query = 'UPDATE tasks SET updated_at = NOW()';
+        let params = [];
+        let paramIndex = 1;
+
+        if (completed !== undefined) {
+            query += `, completed = $${paramIndex++}`;
+            params.push(completed);
+        }
+        if (title) {
+            query += `, title = $${paramIndex++}`;
+            params.push(title);
+        }
+        if (description) {
+            query += `, description = $${paramIndex++}`;
+            params.push(description);
+        }
+        if (due_date) {
+            query += `, due_date = $${paramIndex++}`;
+            params.push(due_date);
+        }
+        if (priority) {
+            query += `, priority = $${paramIndex++}`;
+            params.push(priority);
+        }
+
+        query += ` WHERE id = $${paramIndex} RETURNING *`;
+        params.push(req.params.id);
+
+        const result = await pool.query(query, params);
+        if (result.rows.length === 0) {
+            return res.status(404).json({ error: 'Task not found' });
+        }
         res.json(result.rows[0]);
     } catch (error) {
         res.status(500).json({ error: error.message });
