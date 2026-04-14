@@ -3,6 +3,7 @@ let currentUser = null;
 let currentPage = 'home';
 let allLeads = [];
 let allDeals = [];
+let allTasks = [];
 
 const API_BASE = 'http://localhost:3000/api';
 
@@ -44,6 +45,10 @@ function setupEventListeners() {
     // Add Deal Modal
     document.getElementById('add-deal-form').addEventListener('submit', handleAddDeal);
     document.getElementById('deal-modal-cancel').addEventListener('click', closeModal);
+
+    // Add Task Modal
+    document.getElementById('add-task-form').addEventListener('submit', handleAddTask);
+    document.getElementById('task-modal-cancel').addEventListener('click', closeModal);
 
     // Leads filters
     document.getElementById('search-leads').addEventListener('input', filterLeads);
@@ -144,6 +149,8 @@ function navigateToPage(page) {
         loadAnalytics();
     } else if (page === 'home') {
         loadDashboardStats();
+    } else if (page === 'tasks') {
+        loadTasks();
     }
 }
 
@@ -577,9 +584,176 @@ function handleQuickAction(action) {
     } else if (action === 'add-deal-modal') {
         showModal('add-deal-modal');
     } else if (action === 'add-task-modal') {
-        // TODO: Implement task management
-        alert('Task management coming soon');
+        openAddTaskModal();
     }
+}
+
+// ==================== TASKS MANAGEMENT ====================
+
+async function loadTasks() {
+    try {
+        const response = await fetch(`${API_BASE}/tasks`);
+        allTasks = await response.json();
+        displayTasks(allTasks);
+    } catch (error) {
+        console.error('Error loading tasks:', error);
+    }
+}
+
+function displayTasks(tasks) {
+    const container = document.getElementById('tasks-list');
+    if (!container) return;
+
+    if (!tasks || tasks.length === 0) {
+        container.innerHTML = '<div class="reminder-empty">No tasks yet. Click "Add Task" to create one.</div>';
+        return;
+    }
+
+    container.innerHTML = tasks.map(task => {
+        const dueDate = task.due_date
+            ? new Date(task.due_date).toLocaleDateString()
+            : 'No due date';
+        const isOverdue = task.due_date
+            && !task.completed
+            && new Date(task.due_date) < new Date(new Date().toDateString());
+        const priority = task.priority || 'medium';
+        const priorityColor = {
+            'high': '#e53e3e',
+            'medium': '#ed8936',
+            'low': '#48bb78'
+        }[priority] || '#718096';
+
+        return `
+            <div class="task-card" style="${task.completed ? 'opacity: 0.6;' : ''}">
+                <input type="checkbox" class="task-checkbox" ${task.completed ? 'checked' : ''}
+                       onchange="toggleTaskCompletion(${task.id}, this.checked)">
+                <div class="task-content">
+                    <div class="task-title" style="${task.completed ? 'text-decoration: line-through;' : ''}">
+                        ${escapeHtml(task.title)}
+                    </div>
+                    ${task.description ? `<div class="task-description">${escapeHtml(task.description)}</div>` : ''}
+                    <div class="task-meta">
+                        <span style="color: ${priorityColor}; font-weight: 600;">
+                            ${priority.toUpperCase()}
+                        </span>
+                        <span style="${isOverdue ? 'color: #e53e3e; font-weight: 600;' : ''}">
+                            📅 ${dueDate}${isOverdue ? ' (overdue)' : ''}
+                        </span>
+                        ${task.assigned_to ? `<span>👤 ${escapeHtml(task.assigned_to)}</span>` : ''}
+                        ${task.deal_name ? `<span>🤝 ${escapeHtml(task.deal_name)}</span>` : ''}
+                    </div>
+                </div>
+                <button class="btn btn-small" onclick="deleteTask(${task.id})">Delete</button>
+            </div>
+        `;
+    }).join('');
+}
+
+function openAddTaskModal() {
+    // Populate the related-deal dropdown with current deals
+    const select = document.getElementById('task-deal');
+    if (select) {
+        const currentOptions = '<option value="">None</option>';
+        const dealOptions = (allDeals || []).map(deal =>
+            `<option value="${deal.id}">${escapeHtml(deal.deal_name)}</option>`
+        ).join('');
+        select.innerHTML = currentOptions + dealOptions;
+    }
+
+    // If deals haven't been loaded yet, fetch them so the dropdown is useful
+    if (!allDeals || allDeals.length === 0) {
+        fetch(`${API_BASE}/deals`)
+            .then(r => r.json())
+            .then(deals => {
+                allDeals = deals;
+                if (select) {
+                    select.innerHTML = '<option value="">None</option>' +
+                        deals.map(deal =>
+                            `<option value="${deal.id}">${escapeHtml(deal.deal_name)}</option>`
+                        ).join('');
+                }
+            })
+            .catch(err => console.error('Error loading deals for task modal:', err));
+    }
+
+    showModal('add-task-modal');
+}
+
+async function handleAddTask(e) {
+    e.preventDefault();
+
+    const dealIdValue = document.getElementById('task-deal').value;
+    const dueDateValue = document.getElementById('task-due-date').value;
+
+    const taskData = {
+        title: document.getElementById('task-title').value,
+        description: document.getElementById('task-description').value,
+        priority: document.getElementById('task-priority').value,
+        due_date: dueDateValue || null,
+        assigned_to: document.getElementById('task-assigned').value || null,
+        deal_id: dealIdValue ? parseInt(dealIdValue) : null
+    };
+
+    try {
+        const response = await fetch(`${API_BASE}/tasks`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(taskData)
+        });
+
+        if (response.ok) {
+            closeModal();
+            document.getElementById('add-task-form').reset();
+            loadTasks();
+        } else {
+            const error = await response.json();
+            alert(error.error || 'Failed to add task');
+        }
+    } catch (error) {
+        console.error('Error adding task:', error);
+        alert('Failed to add task');
+    }
+}
+
+async function toggleTaskCompletion(taskId, completed) {
+    try {
+        await fetch(`${API_BASE}/tasks/${taskId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ completed })
+        });
+        // Update local cache and re-render so ordering updates
+        const task = allTasks.find(t => t.id === taskId);
+        if (task) task.completed = completed ? 1 : 0;
+        loadTasks();
+    } catch (error) {
+        console.error('Error updating task:', error);
+    }
+}
+
+async function deleteTask(taskId) {
+    if (!confirm('Delete this task?')) return;
+
+    try {
+        const response = await fetch(`${API_BASE}/tasks/${taskId}`, { method: 'DELETE' });
+        if (response.ok) {
+            loadTasks();
+        } else {
+            alert('Failed to delete task');
+        }
+    } catch (error) {
+        console.error('Error deleting task:', error);
+    }
+}
+
+function escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
 }
 
 // ==================== MODAL UTILITIES ====================

@@ -401,6 +401,134 @@ app.put('/api/deal-needs/:id', (req, res) => {
     );
 });
 
+// ==================== TASKS MANAGEMENT ====================
+
+// Get all tasks (optionally filtered)
+app.get('/api/tasks', (req, res) => {
+    const { completed, deal_id, priority } = req.query;
+
+    let query = `
+        SELECT t.*, d.deal_name
+        FROM tasks t
+        LEFT JOIN deals d ON t.deal_id = d.id
+        WHERE 1=1
+    `;
+    const params = [];
+
+    if (completed !== undefined && completed !== '') {
+        query += ' AND t.completed = ?';
+        params.push(completed === 'true' || completed === '1' ? 1 : 0);
+    }
+    if (deal_id) {
+        query += ' AND t.deal_id = ?';
+        params.push(deal_id);
+    }
+    if (priority) {
+        query += ' AND t.priority = ?';
+        params.push(priority);
+    }
+
+    query += ` ORDER BY
+        t.completed ASC,
+        CASE t.priority WHEN 'high' THEN 1 WHEN 'medium' THEN 2 WHEN 'low' THEN 3 ELSE 4 END,
+        CASE WHEN t.due_date IS NULL THEN 1 ELSE 0 END,
+        t.due_date ASC,
+        t.created_at DESC`;
+
+    db.all(query, params, (err, rows) => {
+        if (err) {
+            return res.status(500).json({ error: err.message });
+        }
+        res.json(rows || []);
+    });
+});
+
+// Add a new task
+app.post('/api/tasks', (req, res) => {
+    const {
+        title, description, assigned_to,
+        deal_id, due_date, priority
+    } = req.body;
+
+    if (!title || !title.trim()) {
+        return res.status(400).json({ error: 'Title is required' });
+    }
+
+    db.run(
+        `INSERT INTO tasks (title, description, assigned_to, deal_id, due_date, priority)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+            title.trim(),
+            description || null,
+            assigned_to || null,
+            deal_id || null,
+            due_date || null,
+            priority || 'medium'
+        ],
+        function(err) {
+            if (err) {
+                return res.status(500).json({ error: err.message });
+            }
+            res.json({ success: true, id: this.lastID });
+        }
+    );
+});
+
+// Update a task (any fields)
+app.put('/api/tasks/:id', (req, res) => {
+    const taskId = req.params.id;
+    const allowed = ['title', 'description', 'assigned_to', 'deal_id', 'due_date', 'priority', 'completed'];
+    const updates = [];
+    const params = [];
+
+    allowed.forEach(field => {
+        if (req.body[field] !== undefined) {
+            if (field === 'completed') {
+                updates.push('completed = ?');
+                params.push(req.body.completed ? 1 : 0);
+            } else {
+                updates.push(`${field} = ?`);
+                params.push(req.body[field]);
+            }
+        }
+    });
+
+    if (updates.length === 0) {
+        return res.status(400).json({ error: 'No fields to update' });
+    }
+
+    params.push(taskId);
+
+    db.run(
+        `UPDATE tasks SET ${updates.join(', ')} WHERE id = ?`,
+        params,
+        function(err) {
+            if (err) {
+                return res.status(500).json({ error: err.message });
+            }
+            if (this.changes === 0) {
+                return res.status(404).json({ error: 'Task not found' });
+            }
+            res.json({ success: true });
+        }
+    );
+});
+
+// Delete a task
+app.delete('/api/tasks/:id', (req, res) => {
+    const taskId = req.params.id;
+
+    db.run('DELETE FROM tasks WHERE id = ?', [taskId], function(err) {
+        if (err) {
+            return res.status(500).json({ error: err.message });
+        }
+        if (this.changes === 0) {
+            return res.status(404).json({ error: 'Task not found' });
+        }
+        res.json({ success: true });
+    });
+});
+
 // ==================== ANALYTICS ====================
 
 // Get referral source analytics
